@@ -21,7 +21,7 @@ enum Phase { REST, HOLD, COOL };
 Phase phase[4] = {REST, REST, REST, REST};
 uint32_t changed[4] = {}, lastSample = 0, heartbeat = 0, bootId;
 String serialCommand;
-const char *FIRMWARE_VERSION = "0.3.0-servo-follow";
+const char *FIRMWARE_VERSION = "0.3.1-servo-travel-180";
 // New controls use saved raw ranges, independently of display zero.
 int servoMode = -1, servoMask = 0, configuredMask = 0;
 float zeroDeg[4] = {}, travelDeg[4] = {}, openADC[4] = {}, curlADC[4] = {}, commandDeg[4] = {};
@@ -64,7 +64,7 @@ bool command(const String &cmd) {
     if (armed || !ALLOW_ASSISTANCE || otaBusy || rebootAt ||
         sscanf(cmd.c_str(), "SET %d %f %f %f %f %n", &i, &rest, &travel, &a, &b, &used) != 5 ||
         used != (int)cmd.length() || i < 0 || i > 3 || !isfinite(rest) || !isfinite(travel) ||
-        !isfinite(a) || !isfinite(b) || rest < 0 || rest > 180 || fabsf(travel) < 1 || fabsf(travel) > 90 ||
+        !isfinite(a) || !isfinite(b) || rest < 0 || rest > 180 || fabsf(travel) < 1 || fabsf(travel) > 180 ||
         rest+travel < 0 || rest+travel > 180 || a < 0 || a > 4095 || b < 0 || b > 4095 || fabsf(b-a) < 1) return false;
     zeroDeg[i]=rest; travelDeg[i]=travel; openADC[i]=a; curlADC[i]=b;
     configuredMask |= 1 << i;
@@ -107,7 +107,7 @@ String telemetry() {
   for (int i=0; i<4; i++) { if(i) out+=","; out+=String((int)filtered[i]); }
   out += "],\"armed\":" + String(armed ? "true" : "false") +
     ",\"fault\":\"" + fault() + "\",\"assist_allowed\":" +
-    String(ALLOW_ASSISTANCE ? "true" : "false") + ",\"servo_control_version\":1,\"servo_mode\":" +
+    String(ALLOW_ASSISTANCE ? "true" : "false") + ",\"servo_control_version\":1,\"servo_max_travel_deg\":180,\"servo_mode\":" +
     String(servoMode) + ",\"servo_mask\":" + String(servoMask) + ",\"servo_command_deg\":[";
   for (int i=0; i<4; i++) { if(i) out+=","; out+=(armed && (servoMask & (1<<i))) ? String(commandDeg[i],1) : "null"; }
   out += "]}";

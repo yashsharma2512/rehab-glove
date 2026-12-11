@@ -16,7 +16,7 @@ async function api(path, data, method) {
     return result;
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('Connection timed out. Check the glove is powered on.');
-    if (error instanceof TypeError) throw new Error('The local glove server is unavailable. Open Rehab Glove from your Desktop again.');
+    if (error instanceof TypeError) throw new Error('The local glove server is unavailable. Reopen the NeuroGrip website from your local launcher.');
     throw error;
   } finally { clearTimeout(timeout); }
 }
@@ -37,7 +37,7 @@ function navigate() {
   const page = ['dashboard','calibration','sessions','profiles','firmware','assistance'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
   for(const item of document.querySelectorAll('.page')) item.hidden = item.id !== 'page-' + page;
   for(const item of document.querySelectorAll('[data-page]')) { item.classList.toggle('active', item.dataset.page === page); if(item.dataset.page===page) item.setAttribute('aria-current','page'); else item.removeAttribute('aria-current'); }
-  $('page-title').textContent = {dashboard:'A little movement. A step forward.', calibration:'A baseline that belongs to you.',sessions:'Make room for a little progress.',profiles:'Every hand has its own story.',firmware:'A fresh start for your glove.',assistance:'Zero your servos. Follow your movement.'}[page];
+  $('page-title').textContent = {dashboard:'Small movements. New possibilities.', calibration:'A baseline that belongs to you.',sessions:'Make room for a little progress.',profiles:'Every hand has its own story.',firmware:'A fresh start for your glove.',assistance:'Zero your servos. Follow your movement.'}[page];
 }
 window.addEventListener('hashchange',navigate);
 function buildCards() {
@@ -230,20 +230,23 @@ async function poll() {
     state.servoSample=live.sample;
     $('status-dot').classList.toggle('connected',live.connected);
     $('connection-title').textContent=live.connected?(state.mode==='Demo'?'Demo glove connected':'Your glove is connected'):(state.mode?'Waiting for your glove':'Your glove is waiting');
-    $('connection-subtitle').textContent=live.connected?(live.sample.fault?'Input status: '+live.sample.fault.replaceAll('_',' '):'Fresh sensor readings · Assistance '+(live.sample.armed?'active':'stopped')):(state.mode?'Check glove power, Wi-Fi or USB. It will reconnect when readings return.':'Power it on, then choose how to connect.');
+    $('connection-subtitle').textContent=live.connected?(live.sample.fault?'Input status: '+live.sample.fault.replaceAll('_',' '):'Fresh sensor readings · Assistance '+(live.sample.armed?'active':'stopped')):(state.mode==='USB' && live.error && /could not open port|FileNotFoundError/i.test(live.error)?'USB port unavailable. Reconnect the glove, then choose its current port in Connection settings.':state.mode && live.error && !['Not connected','Disconnected'].includes(live.error)?live.error:state.mode?'No fresh sensor readings. Check glove power and connection.':'Power it on, then choose how to connect.');
     $('mode-pill').hidden=!state.mode;$('mode-pill').textContent=state.mode;
     $('disconnect').hidden=!state.mode;$('connect-open').textContent=state.mode?'Change connection':'Connect glove';
     $('demo-connect').hidden=!!state.mode;
-    $('hand-tag').textContent=live.connected?(state.mode==='Demo'?'Demo readings':'Live readings'):'Awaiting connection';
-    const preview=live.connected && state.mode==='Demo' && !live.curl_percent;
-    $('hand-caption').textContent=preview?'Demo preview · Calibrate to personalize':live.curl_percent && live.connected?'Following your calibrated finger curl':'Calibrate your glove to follow your movement';
+    const calibratedFingers=live.connected ? (live.relative_curl_percent || []).filter(Number.isFinite).length : 0;
+    const preview=live.connected && state.mode==='Demo' && !calibratedFingers;
+    $('hand-tag').textContent=!live.connected?'No sensor signal':preview?'Demo preview':calibratedFingers?`${calibratedFingers}/4 fingers tracking`:'Calibration needed';
+    $('hand-caption').textContent=!live.connected?'Tracking paused - no live sensor readings':preview?'Synthetic demo preview - not your hardware':calibratedFingers?'Following your calibrated finger curl':'Sensors online - calibrate to animate your hand';
+    $('tracking-status').textContent=!live.connected?(state.mode==='USB'?'No USB sensor data. Reconnect the glove and select its current USB port in Connection settings.':'Connect the glove to start finger tracking.'):preview?'This is synthetic movement. Connect your USB glove to track your real hand.':!calibratedFingers?'Your sensors are connected. Capture a straight-hand pose and a comfortable curl in Calibration to enable finger tracking.':calibratedFingers<4?`${calibratedFingers} of 4 fingers have a saved range. Calibrate the remaining fingers to enable their animation.`:'Finger tracking is using your saved calibration. The number cards show changes from your starting pose.';
+    $('tracking-calibrate').hidden=!live.connected || preview || calibratedFingers===4;
     for(let i=0;i<4;i++) {
       const degrees=live.connected?live.relative_angles_deg?.[i]:null;
       const percent=live.connected?live.relative_curl_percent?.[i]:null;
       const delta=live.connected?live.zeroed_raw?.[i]:null;
       const display=value=>(Math.abs(value)<.5?0:value).toFixed(0);
       $(`value-${i}`).textContent=degrees!==null && degrees!==undefined?display(degrees)+'°':percent!==null && percent!==undefined?display(percent)+'%':delta!==null && delta!==undefined?display(delta):'—';
-      $(`unit-${i}`).textContent=degrees!==null && degrees!==undefined?'bend change from startup':percent!==null && percent!==undefined?'curl change from startup':delta!==null && delta!==undefined?'sensor change · ADC':'waiting for baseline';
+      $(`unit-${i}`).textContent=degrees!==null && degrees!==undefined?'bend change from startup':percent!==null && percent!==undefined?'curl change from startup':delta!==null && delta!==undefined?'sensor change · ADC':(live.connected?'calibration needed':'no sensor signal');
       $(`raw-${i}`).textContent='Raw ADC '+(live.connected?live.sample.raw[i]:'—');
       $(`delta-${i}`).textContent='Change '+(delta!==null && delta!==undefined?display(delta)+' ADC':'—');
       $(`health-${i}`).textContent=live.sensor_health?.[i]?.near_rail?'Near ADC limit · check sensor wiring':'';
@@ -253,42 +256,43 @@ async function poll() {
       $(`curl-${i}`).value=Math.max(0,Math.min(100,percent || 0));
       targetCurl[i]=Math.max(0,Math.min(100,percent ?? (preview && delta!==null && delta!==undefined?delta/8:0)));
     }
-  } catch(error) {if(state.stopped)return;state.connected=false;$('connection-title').textContent='Local server unavailable';$('connection-subtitle').textContent='Open Rehab Glove from your Desktop again.';$('status-dot').classList.remove('connected');targetCurl.fill(0);}
+  } catch(error) {if(state.stopped)return;state.connected=false;$('connection-title').textContent='Local server unavailable';$('connection-subtitle').textContent='Reopen the NeuroGrip website from your local launcher.';$('status-dot').classList.remove('connected');targetCurl.fill(0);}
   setTimeout(poll,250);
 }
 
 function drawHand() {
   const canvas=$('hand'), ctx=canvas.getContext('2d');
-  const width=canvas.clientWidth || 680,height=canvas.clientHeight || 380,dpr=window.devicePixelRatio || 1;
+  const width=canvas.clientWidth || 680,height=canvas.clientHeight || 400,dpr=window.devicePixelRatio || 1;
   if(canvas.width!==Math.round(width*dpr)||canvas.height!==Math.round(height*dpr)){canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);}
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
-  const scale=Math.min(width/500,height/410),cx=width/2,cy=height*.50;
+  const scale=Math.min(width/475,height/435),cx=width*.51,cy=height*.48;
   ctx.save();ctx.translate(cx,cy);ctx.scale(scale,scale);
-  ctx.fillStyle='#6e906918';ctx.beginPath();ctx.ellipse(8,108,134,19,0,0,Math.PI*2);ctx.fill();
-  const gradient=ctx.createLinearGradient(-110,-30,110,120);gradient.addColorStop(0,'#d3e0c5');gradient.addColorStop(.55,'#b5cc9f');gradient.addColorStop(1,'#8fae79');
-  ctx.fillStyle=gradient;ctx.strokeStyle='#809b6c';ctx.lineWidth=1.3;
+  // Reference rings and shadow ground the illustration without implying measured joints.
+  ctx.save();ctx.scale(1,.32);ctx.strokeStyle='#7ee4d51c';ctx.lineWidth=1;
+  for(const radius of [120,160,200]){ctx.beginPath();ctx.arc(0,265,radius,0,Math.PI*2);ctx.stroke();}ctx.restore();
+  const shadow=ctx.createRadialGradient(0,132,4,0,132,140);shadow.addColorStop(0,'#020a1490');shadow.addColorStop(1,'#020a1400');ctx.fillStyle=shadow;ctx.fillRect(-150,80,300,100);
+  const skin=ctx.createLinearGradient(-110,-40,95,130);skin.addColorStop(0,'#e4eef0');skin.addColorStop(.28,'#aebfc9');skin.addColorStop(.6,'#718a9d');skin.addColorStop(1,'#354d65');
+  ctx.fillStyle=skin;ctx.strokeStyle='#c2e2e75c';ctx.lineWidth=1.2;
   ctx.beginPath();ctx.moveTo(-90,-4);ctx.bezierCurveTo(-118,35,-104,87,-63,108);ctx.lineTo(-58,151);ctx.quadraticCurveTo(-3,164,51,147);ctx.lineTo(55,106);ctx.bezierCurveTo(101,87,102,45,88,-2);ctx.quadraticCurveTo(0,-26,-90,-4);ctx.fill();ctx.stroke();
-  // Thumb is decorative and never derives an unmeasured joint angle.
-  ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#9cb787';ctx.lineWidth=34;ctx.beginPath();ctx.moveTo(-79,61);ctx.quadraticCurveTo(-131,40,-145,-7);ctx.stroke();ctx.strokeStyle='#c3d6b0';ctx.lineWidth=27;ctx.stroke();
-  const xs=[-68,-20,28,72], lengths=[119,140,128,99];
+  ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#435d74';ctx.lineWidth=34;ctx.beginPath();ctx.moveTo(-79,61);ctx.quadraticCurveTo(-131,40,-145,-7);ctx.stroke();ctx.strokeStyle=skin;ctx.lineWidth=29;ctx.stroke();
+  const xs=[-68,-20,28,72],lengths=[119,140,128,99],colors=['#69e6c5','#a7a0ff','#66c9f1','#f4c78c'];
   for(let i=0;i<4;i++) {
     drawnCurl[i]+=(targetCurl[i]-drawnCurl[i])*.12;
-    const t=drawnCurl[i]/100,baseX=xs[i],baseY=-2;
-    let x=baseX,y=baseY;
-    const points=[[x,y]], parts=[.43,.33,.24];
-    for(let j=0;j<3;j++) {
-      const bend=t*(.4+j*.55);
-      x+=Math.sin(bend)*lengths[i]*parts[j]*.38;
-      y-=Math.cos(bend)*lengths[i]*parts[j];points.push([x,y]);
-    }
-    ctx.strokeStyle='#7f9c6a';ctx.lineWidth=i===3?29:34;ctx.beginPath();ctx.moveTo(...points[0]);for(const p of points.slice(1))ctx.lineTo(...p);ctx.stroke();
-    const fill=ctx.createLinearGradient(baseX-14,0,baseX+15,0);fill.addColorStop(0,'#b7cfa3');fill.addColorStop(.45,'#d3e2c7');fill.addColorStop(1,'#a3bd8d');ctx.strokeStyle=fill;ctx.lineWidth=i===3?26:31;ctx.stroke();
-    ctx.lineWidth=1;ctx.strokeStyle='#79956370';
+    const t=drawnCurl[i]/100,baseX=xs[i];let x=baseX,y=-2;
+    const points=[[x,y]],parts=[.43,.33,.24];
+    for(let j=0;j<3;j++){const bend=t*(.4+j*.55);x+=Math.sin(bend)*lengths[i]*parts[j]*.38;y-=Math.cos(bend)*lengths[i]*parts[j];points.push([x,y]);}
+    ctx.strokeStyle='#3a5268';ctx.lineWidth=i===3?29:35;ctx.beginPath();ctx.moveTo(...points[0]);for(const point of points.slice(1))ctx.lineTo(...point);ctx.stroke();
+    const fill=ctx.createLinearGradient(baseX-17,0,baseX+18,0);fill.addColorStop(0,'#70899b');fill.addColorStop(.28,'#d4e0e4');fill.addColorStop(.55,'#a8bec9');fill.addColorStop(1,'#4a657c');ctx.strokeStyle=fill;ctx.lineWidth=i===3?26:32;ctx.stroke();
+    ctx.strokeStyle='#31495c70';ctx.lineWidth=1;
     for(const [px,py] of points.slice(1,3)){ctx.beginPath();ctx.moveTo(px-9,py+2);ctx.quadraticCurveTo(px,py+6,px+9,py+2);ctx.stroke();}
-    const tip=points[3];ctx.fillStyle='#e4ecdb';ctx.beginPath();ctx.ellipse(tip[0],tip[1]+5,7,i===3?9:11,0,0,Math.PI*2);ctx.fill();
-    ctx.strokeStyle='#9db88b';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(baseX-4,15);ctx.lineTo(baseX-7,61);ctx.stroke();
+    const tip=points[3];ctx.fillStyle='#d4e2e5aa';ctx.beginPath();ctx.ellipse(tip[0],tip[1]+5,6,i===3?8:10,0,0,Math.PI*2);ctx.fill();
+    ctx.save();ctx.strokeStyle=colors[i];ctx.shadowColor=colors[i];ctx.shadowBlur=state.connected?9:3;ctx.globalAlpha=state.connected ? .85 : .4;ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(baseX*.5,112);ctx.bezierCurveTo(baseX*.6,70,baseX,38,...points[0]);for(const point of points.slice(1))ctx.lineTo(...point);ctx.stroke();
+    for(const [px,py] of [points[1],points[3]]){ctx.fillStyle=colors[i];ctx.beginPath();ctx.arc(px,py,3,0,Math.PI*2);ctx.fill();}ctx.restore();
+    ctx.fillStyle='#bbd1df';ctx.font='10px Segoe UI';ctx.textAlign='center';ctx.fillText(names[i].toUpperCase(),baseX,-lengths[i]-23);
   }
-  ctx.strokeStyle='#839f6e80';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(-58,63);ctx.quadraticCurveTo(-15,32,45,42);ctx.moveTo(-61,82);ctx.quadraticCurveTo(-5,59,49,68);ctx.stroke();
+  ctx.fillStyle='#162b40';ctx.beginPath();ctx.roundRect(-57,115,109,24,7);ctx.fill();ctx.strokeStyle='#73dfc580';ctx.lineWidth=1;ctx.stroke();
+  ctx.fillStyle='#b6e8df';ctx.font='bold 9px Segoe UI';ctx.textAlign='center';ctx.fillText('N E U R O G R I P',-3,131);
   ctx.restore();requestAnimationFrame(drawHand);
 }
 
@@ -321,7 +325,7 @@ $('zero-sensors').addEventListener('click',safe(async()=>{
 for(const id of ['new-profile-open','new-user-card','profile-create']) $(id).addEventListener('click',safe(async()=>{requireIdle();$('user-dialog').showModal();}));
 $('user-form').addEventListener('submit',safe(async event=>{event.preventDefault();requireIdle();const result=await api('profiles',{name:$('new-name').value.trim()});await loadProfiles(result.id);$('user-dialog').close();$('new-name').value='';notify('User created. You can now capture a baseline.');}));
 $('profile-select').addEventListener('change',safe(async()=>{requireIdle();await selectProfile($('profile-select').value);}));
-$('go-calibration').addEventListener('click',()=>location.hash=state.current?.curl?'sessions':'calibration');
+$('go-calibration').addEventListener('click',()=>location.hash=state.current?.curl?.some(Boolean)?'sessions':'calibration');
 $('cal-start').addEventListener('click',safe(startCalibration));$('cal-baseline').addEventListener('click',safe(captureBaseline));$('cal-curl').addEventListener('click',safe(captureCurl));$('cal-cancel').addEventListener('click',safe(cancelCalibration));
 $('individual-done').addEventListener('click',safe(async()=>{if(state.fingerBusy)throw new Error('Wait for the capture to finish.');await api('calibration/cancel',{});await setDemoPose('move');calibrationState('save');await selectProfile(requireProfile());notify('Individual calibration finished. Saved finger ranges are kept.');}));
 document.querySelectorAll('[data-record]').forEach(button=>button.addEventListener('click',safe(()=>record(button.dataset.record))));
@@ -371,7 +375,7 @@ $('firmware-form').addEventListener('submit',safe(async event=>{
 }));
 $('shutdown-open').addEventListener('click',()=>$('shutdown-dialog').showModal());
 $('shutdown-footer').addEventListener('click',()=>$('shutdown-dialog').showModal());
-$('shutdown-confirm').addEventListener('click',safe(async()=>{if(state.updating)throw new Error('Wait for the firmware update to finish before closing the application.');if(state.recording)cancelRecord();await api('server/shutdown',{});state.stopped=true;state.connected=false;targetCurl.fill(0);$('status-dot').classList.remove('connected');$('shutdown-dialog').close();notify('Glove application closed. You can close this tab.');$('connection-title').textContent='Application closed';$('connection-subtitle').textContent='Open Rehab Glove from your Desktop to start again.';}));
+$('shutdown-confirm').addEventListener('click',safe(async()=>{if(state.updating)throw new Error('Wait for the firmware update to finish before closing the application.');if(state.recording)cancelRecord();await api('server/shutdown',{});state.stopped=true;state.connected=false;targetCurl.fill(0);$('status-dot').classList.remove('connected');$('shutdown-dialog').close();notify('Glove application closed. You can close this tab.');$('connection-title').textContent='Application closed';$('connection-subtitle').textContent='Reopen NeuroGrip from your local launcher to start again.';}));
 async function init() {
   buildCards();navigate();drawHand();
   try {

@@ -13,8 +13,8 @@ def settings(rows):
     result = []
     for row in rows:
         rest, travel = finite(row['rest']), finite(row['travel'])
-        if not 0 <= rest <= 180 or not 1 <= abs(travel) <= 90 or not 0 <= rest + travel <= 180:
-            raise ValueError('Zero must be 0–180°, travel ±1–90°, and the end position 0–180°')
+        if not 0 <= rest <= 180 or not 1 <= abs(travel) <= 180 or not 0 <= rest + travel <= 180:
+            raise ValueError('Zero must be 0–180°, travel ±1–180°, and the end position 0–180°')
         result.append((round(rest), round(travel)))
     return result
 
@@ -77,6 +77,9 @@ def register_servos(service):
             commands.append(f'SET {i} {rest} {travel} {float(a):.4f} {float(b):.4f}')
         with stream.command_lock:
             sample = live()
+            firmware_limit = sample.get('servo_max_travel_deg', 30)
+            if any(abs(rows[i][1]) > firmware_limit for i in set(selected)):
+                raise ValueError(f'Connected firmware supports at most {firmware_limit} degrees of travel. Upload the updated 180-degree servo firmware first')
             stream.command('STOP')
             try:
                 for command in commands:

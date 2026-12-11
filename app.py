@@ -64,6 +64,7 @@ class Stream:
                       'armed': bool(packet.get('armed')), 'fault': packet.get('fault', '')}
             for key in ('servo_control_version', 'assist_allowed', 'servo_mode', 'servo_command_deg', 'servo_mask'):
                 sample[key] = packet.get(key)
+            sample['servo_max_travel_deg'] = max(1, min(180, finite(packet.get('servo_max_travel_deg') or 30)))
             self.samples.append(sample)
             self.latest = sample
             self.error = None

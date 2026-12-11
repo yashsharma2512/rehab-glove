@@ -30,7 +30,7 @@ class ServoTests(unittest.TestCase):
 
     def frame(self, **changes):
         packet = dict(type='sample', boot=1, ms=50, raw=[101,154,3,0], armed=False,
-                      fault='sensor_rail', servo_control_version=1, assist_allowed=True)
+                      fault='sensor_rail', servo_control_version=1, servo_max_travel_deg=180, assist_allowed=True)
         packet.update(changes)
         self.stream.accept(packet)
 
@@ -65,17 +65,8 @@ class ServoTests(unittest.TestCase):
             self.assertEqual(self.start().status_code, 400)
         self.assertEqual(self.commands, [])
 
-    def test_travel_ninety_allowed_and_larger_rejected(self):
-        for rest, travel in ((0, 90), (90, -90)):
-            rows = [dict(rest=rest, travel=travel)] * 4
-            response = self.client.post('/api/servos/settings', json={'settings': rows})
-            self.assertEqual(response.status_code, 200, response.json)
-        for rest, travel in ((0, 91), (91, -91), (100, 90)):
-            rows = [dict(rest=rest, travel=travel)] * 4
-            self.assertEqual(self.client.post('/api/servos/settings', json={'settings': rows}).status_code, 400)
-
     def test_bounded_travel_and_stale_data(self):
-        self.assertEqual(self.start(settings=[dict(rest=0, travel=180)]*4).status_code, 400)
+        self.assertEqual(self.start(settings=[dict(rest=0, travel=181)]*4).status_code, 400)
         self.assertEqual(self.start(settings=[dict(rest=0, travel=-10)]*4).status_code, 400)
         self.stream.latest['t'] = time.monotonic()-1
         self.assertEqual(self.start().status_code, 400)
@@ -103,3 +94,45 @@ class ServoTests(unittest.TestCase):
         self.frame(boot=2)
         self.assertEqual(self.client.post('/api/servos/heartbeat', json={'token':token}).status_code, 400)
         self.assertNotIn('HEARTBEAT', self.commands)
+
+    def test_full_forward_and_reverse_travel_commands(self):
+        for rest, travel in ((0, 180), (180, -180)):
+            with self.subTest(rest=rest, travel=travel):
+                self.commands.clear()
+                response = self.start(settings=[dict(rest=rest, travel=travel)]*4)
+                self.assertEqual(response.status_code, 200, response.json)
+                self.assertEqual(self.commands, ['STOP', f'SET 2 {rest} {travel} 3.0000 7.0000', 'RUN 1 4'])
+
+    def test_travel_endpoint_must_remain_inside_shaft_range(self):
+        for rest, travel in ((1, 180), (179, -180), (0, 270), (180, -181)):
+            with self.subTest(rest=rest, travel=travel):
+                self.assertEqual(self.start(settings=[dict(rest=rest, travel=travel)]*4).status_code, 400)
+        self.assertEqual(self.commands, [])
+
+    def test_older_firmware_cannot_receive_expanded_travel_commands(self):
+        for capability in (None, 30):
+            self.frame(ms=self.stream.previous_ms+50, servo_max_travel_deg=capability or 30)
+            if capability is None:
+                with self.stream.lock:
+                    self.stream.latest.pop('servo_max_travel_deg', None)
+            result = self.start(settings=[dict(rest=0, travel=180)]*4)
+            self.assertEqual(result.status_code, 400)
+            self.assertIn('Upload the updated', result.json['error'])
+            self.assertEqual(self.commands, [])
+
+    def test_expanded_settings_save_without_movement(self):
+        rows = [dict(rest=0, travel=180), dict(rest=180, travel=-180), dict(rest=90, travel=90), dict(rest=90, travel=-90)]
+        result = self.client.post('/api/servos/settings', json={'settings':rows})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(self.client.get('/api/servos/settings').json['settings'], rows)
+        self.assertEqual(self.commands, [])
+
+    def test_upstream_ninety_degree_settings_remain_supported(self):
+        for rest, travel in ((0, 90), (90, -90), (0, 91), (91, -91)):
+            with self.subTest(rest=rest, travel=travel):
+                rows = [dict(rest=rest, travel=travel)] * 4
+                response = self.client.post('/api/servos/settings', json={'settings':rows})
+                self.assertEqual(response.status_code, 200, response.json)
+        rows = [dict(rest=100, travel=90)] * 4
+        self.assertEqual(self.client.post('/api/servos/settings', json={'settings':rows}).status_code, 400)
+        self.assertEqual(self.commands, [])

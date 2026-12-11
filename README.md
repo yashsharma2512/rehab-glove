@@ -1,4 +1,27 @@
-# Rehab glove — local Flask website
+# NeuroGrip AJ
+
+
+NeuroGrip AJ combines the NeuroGrip dashboard, Python/Flask backend, and ESP32 rehabilitation-glove firmware. It includes the redesigned responsive interface, four-finger sensor calibration and tracking, recording tools, firmware updates, and configurable servo travel up to 180 degrees.
+
+## Start on Windows
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\pythonw.exe Glove.pyw
+```
+
+Choose USB, Wi-Fi, or Demo in the website. Create a profile and capture straight-hand and comfortable-curl poses before tracking your real hand. USB port numbers are specific to each computer.
+
+## ESP32 configuration
+
+Copy `firmware/RehabGlove/config.example.h` to `firmware/RehabGlove/config.h`, configure the local values, and upload `RehabGlove.ino` using Arduino IDE with the correct board and USB port. Firmware source in this repository is version `0.3.1-servo-travel-180`. Keep assistance disabled until the mechanism has been tested unloaded. The 180-degree software ceiling does not establish a safe mechanical range for an individual servo or glove linkage.
+
+The repository excludes connection credentials, local firmware configuration, databases, user recordings, runtime state, virtual environments, and compiled firmware. A fresh checkout starts without your existing user profiles or calibration data.
+
+Based on the [rehab-glove project](https://github.com/yashsharma2512/rehab-glove), with NeuroGrip interface and tracking updates.
+
+---
 
 ESP32 DevKit firmware, a Python/Flask backend and a complete local browser dashboard. Four sensors cover index, middle, ring and pinky; there is no thumb measurement. The website works offline after dependencies are installed.
 
