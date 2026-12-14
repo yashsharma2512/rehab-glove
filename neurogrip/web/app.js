@@ -212,7 +212,7 @@ async function record(kind) {
     if(kind==='record') { $('session-result').textContent=`Session ${result.session_id} saved for ${state.current.name}.`+(result.note ? `\n\n${result.note}` : '')+(result.warning ? `\n\nWarning: ${result.warning}` : '');await loadModel(); }
     else if(kind==='identify') {
       const name=state.profiles.find(p=>p.id===result.match)?.name;
-      $('session-result').textContent=`Candidate: ${name || 'Unknown or ambiguous'}\n${result.reason}\n\nConfirm the user manually. This does not change your selected profile or assistance settings.`;
+      $('session-result').textContent=`Candidate: ${name || 'Unknown or ambiguous'}\n${result.reason}${result.note ? `\n\n${result.note}` : ''}\n\nConfirm the user manually. This does not change your selected profile or assistance settings.`;
     } else if(!result.fingers) $('session-result').textContent=result.message;
     else $('session-result').textContent='Practice candidates for clinician review. No assistance is started.\n\n'+result.fingers.map(f=>`${f.finger[0].toUpperCase()+f.finger.slice(1)}: ${f.observed_min_deg.toFixed(1)}–${f.observed_max_deg.toFixed(1)}° observed · Target ${f.candidate_target_deg===null?'withheld':f.candidate_target_deg+'°'}\n${f.quality}`).join('\n\n');
   } finally {

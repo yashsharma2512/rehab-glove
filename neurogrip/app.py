@@ -234,9 +234,7 @@ def create_app(db_path=None, stream=None):
             engine.configure(pid, data.get('calibration'), data.get('limits'))
         return jsonify(engine.profile(pid))
 
-    @app.post('/api/profiles/<int:pid>/sessions')
-    def record(pid):
-        samples = window(payload(), allow_sensor_fault=True)
+    def assess_sensor_window(samples):
         # The user's middle sensor legitimately rests below 20 ADC counts.
         # Per-finger unfiltered masks are required to distinguish it from faults elsewhere.
         fingers = ('index', 'middle', 'ring', 'pinky')
@@ -262,11 +260,24 @@ def create_app(db_path=None, stream=None):
                    '. Check wiring and calibration; this recording is excluded from pattern matching.') if details else None
         note = ('Middle finger low relaxed baseline accepted for this recording. '
                 'An ADC reading of zero can also indicate clipping or disconnection; verify the wiring.') if middle_baseline else None
+        return warning, note
+
+    @app.post('/api/profiles/<int:pid>/sessions')
+    def record(pid):
+        samples = window(payload(), allow_sensor_fault=True)
+        warning, note = assess_sensor_window(samples)
         return jsonify(session_id=engine.save_session(pid, samples, quality_warning=warning), warning=warning, note=note), 201
 
     @app.post('/api/identify')
     def identify():
-        return jsonify(engine.identify(window(payload())))
+        samples = window(payload(), allow_sensor_fault=True)
+        warning, note = assess_sensor_window(samples)
+        if warning:
+            raise ValueError(warning.replace('this recording is excluded from pattern matching',
+                                             'movement pattern matching is unavailable'))
+        result = engine.identify(samples)
+        result['note'] = note
+        return jsonify(result)
 
     @app.get('/api/model')
     def model():
