@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const names = ['Index', 'Middle', 'Ring', 'Pinky'];
 const state = {profile:null, profiles:[], current:null, mode:null, connected:false, calibration:false, recording:false, updating:false, recordId:0, noticeTimer:null, stopped:false};
 const targetCurl = [0,0,0,0], drawnCurl = [0,0,0,0];
-const practice = {running:false, starting:false, profile:null, min:[], max:[], boot:null, lastMs:null, sampleCount:0, source:null, calibration:null};
+const practice = {running:false, starting:false, profile:null, min:[], max:[], boot:null, lastMs:null, sampleCount:0, source:null, calibration:null, mode:'passive', benchMask:0, sawArmed:false, startedAt:0};
 state.minZeroRevision=0;
 
 async function api(path, data, method) {
@@ -242,16 +242,17 @@ async function loadPracticeHistory() {
   for (const row of result.practices) {
     const line=document.createElement('p');
     const ranges=names.map((name,i)=>Number.isFinite(row.minimums[i]) ? `${name} ${Math.round(row.minimums[i])}–${Math.round(row.maximums[i])}%` : `${name} not calibrated`).join(' · ');
-    line.textContent=`${new Date(row.created*1000).toLocaleString()} · ${row.source==='Demo'?'Demo (synthetic)':row.source} · ${ranges}${row.same_calibration?'':' · Calibration changed; do not compare directly'}`;
+    line.textContent=`${new Date(row.created*1000).toLocaleString()} · ${row.source==='Demo'?'Demo (synthetic)':row.source} · ${row.exercise_mode==='bench_follow'?'Dummy bench follow':'Passive'} · ${ranges}${row.same_calibration?'':' · Calibration changed; do not compare directly'}`;
     node.append(line);
   }
 }
 async function savePractice() {
   if (!practice.running) return;
-  const record={minimums:practice.min.slice(),maximums:practice.max.slice(),source:practice.source,sample_count:practice.sampleCount,calibration:practice.calibration};
+  const record={minimums:practice.min.slice(),maximums:practice.max.slice(),source:practice.source,sample_count:practice.sampleCount,calibration:practice.calibration,exercise_mode:practice.mode};
   const pid=practice.profile;
-  finishPractice('Saving practice…');
+  const stopPromise=finishPractice('Saving practice…');
   try {
+    if (await stopPromise === false) throw new Error('Servo stop could not be confirmed. Cut power; practice was not saved.');
     await api(`profiles/${pid}/range-practices`,record);
     $('practice-status').textContent='Practice saved to this user on this computer.';
     await loadPracticeHistory();
@@ -261,14 +262,19 @@ async function savePractice() {
   }
 }
 function finishPractice(message='Practice finished. The displayed range is from this practice only.') {
-  practice.running=false; practice.starting=false; practice.profile=null;
+  const wasBench=practice.mode==='bench_follow';
+  const stopPromise=wasBench ? stopBenchFollow() : Promise.resolve(true);
+  if (wasBench) $('practice-mode-label').textContent='Stop requested · confirm release';
+  practice.running=false; practice.starting=false; practice.profile=null; practice.mode='passive';
   $('practice-start').disabled=false; $('practice-finish').disabled=true;
   $('practice-status').textContent=message; syncLocks();
+  return stopPromise;
 }
 function practiceSampleIssue(live) {
   if (!live?.connected || !live.sample) return 'Practice stopped: sensor readings are unavailable.';
   const sample=live.sample;
-  if (sample.armed) return 'Practice stopped: servo assistance is active.';
+  if (sample.armed && practice.mode!=='bench_follow') return 'Practice stopped: servo assistance is active.';
+  if (practice.mode==='bench_follow' && sample.fault==='physical_stop') return 'Bench follow stopped: the physical stop loop is open.';
   if (!['', 'physical_stop', 'sensor_rail'].includes(sample.fault || '')) return 'Practice stopped: the glove reported a fault.';
   const low=sample.sensor_low_mask, high=sample.sensor_high_mask;
   if ((Number.isInteger(low) && (low & ~2)) || (Number.isInteger(high) && high)) return 'Practice stopped: a sensor is near an ADC limit. Check its wiring.';
@@ -281,6 +287,15 @@ function updatePractice(live) {
   const issue=practiceSampleIssue(live);
   if (issue) {finishPractice(issue); return;}
   const sample=live.sample;
+  if (practice.mode==='bench_follow') {
+    if (!sample.armed) {
+      if (practice.sawArmed || performance.now()-practice.startedAt>2000) finishPractice('Bench follow stopped or did not arm. Check the rig and connection.');
+      return;
+    }
+    if (sample.servo_mode!==1 || (sample.servo_mask & practice.benchMask)!==practice.benchMask) {finishPractice('Bench follow stopped: servo status changed.');return;}
+    if (!practice.sawArmed) $('bench-practice-status').textContent='Bench follow active. Use Stop servos or the independent power cutoff to stop.';
+    practice.sawArmed=true;
+  }
   if (practice.profile!==state.profile || sample.boot!==practice.boot) {finishPractice('Practice stopped because the user or glove changed.');return;}
   if (!Number.isFinite(sample.device_ms)) {finishPractice('Practice stopped: sensor timing is unavailable.');return;}
   if (practice.lastMs!==null && sample.device_ms===practice.lastMs) return;
@@ -299,6 +314,7 @@ function updatePractice(live) {
 }
 async function startPractice() {
   requireIdle(); requireLive(); const profile=requireProfile();
+  if (benchStopping) throw new Error('Wait for the servo stop to finish.');
   if (!state.current?.curl?.some(Boolean)) throw new Error('Calibrate at least one finger before starting practice.');
   practice.starting=true; $('practice-start').disabled=true; syncLocks();
   try {
@@ -308,7 +324,7 @@ async function startPractice() {
     const issue=practiceSampleIssue(live); if (issue) throw new Error(issue);
     if (!live.curl_percent?.some(Number.isFinite)) throw new Error('No calibrated finger readings are available.');
     practice.min=names.map(()=>null); practice.max=names.map(()=>null);
-    practice.profile=profile; practice.boot=live.sample.boot; practice.lastMs=null; practice.sampleCount=0;
+    practice.mode='passive'; $('practice-mode-label').textContent='Passive · no servo movement'; practice.profile=profile; practice.boot=live.sample.boot; practice.lastMs=null; practice.sampleCount=0;
     practice.source=state.mode; practice.calibration=JSON.parse(JSON.stringify(state.current.curl));
     practice.running=true; practice.starting=false;
     $('practice-finish').disabled=false;

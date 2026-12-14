@@ -268,7 +268,7 @@ def create_app(db_path=None, stream=None):
             return jsonify(practices=engine.range_practices(pid))
         data = payload()
         return jsonify(id=engine.save_range_practice(pid, data['minimums'], data['maximums'],
-                       data['source'], data['sample_count'], data['calibration'])), 201
+                       data['source'], data['sample_count'], data['calibration'], data.get('exercise_mode', 'passive'))), 201
 
     @app.post('/api/profiles/<int:pid>/sessions')
     def record(pid):

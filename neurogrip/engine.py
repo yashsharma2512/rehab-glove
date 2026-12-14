@@ -55,6 +55,8 @@ class Engine:
                 db.execute('ALTER TABLE profiles ADD COLUMN quality TEXT')
             if 'quality_warning' not in {row['name'] for row in db.execute('PRAGMA table_info(sessions)')}:
                 db.execute('ALTER TABLE sessions ADD COLUMN quality_warning TEXT')
+            if 'exercise_mode' not in {row['name'] for row in db.execute('PRAGMA table_info(range_practices)')}:
+                db.execute("ALTER TABLE range_practices ADD COLUMN exercise_mode TEXT NOT NULL DEFAULT 'passive'")
 
     @contextmanager
     def db(self):
@@ -171,8 +173,10 @@ class Engine:
                        (json.dumps(endpoints), json.dumps(calibrated), json.dumps(quality), pid))
         return quality
 
-    def save_range_practice(self, pid, minimums, maximums, source, sample_count, calibration):
+    def save_range_practice(self, pid, minimums, maximums, source, sample_count, calibration, exercise_mode='passive'):
         profile = self.profile(pid)
+        if exercise_mode not in ('passive', 'bench_follow') or (exercise_mode == 'bench_follow' and source == 'Demo'):
+            raise ValueError('Invalid exercise mode for this connection')
         if source not in ('Demo', 'USB', 'Wi-Fi'):
             raise ValueError('Choose a valid connection before saving practice')
         if not isinstance(sample_count, int) or isinstance(sample_count, bool) or sample_count < 2:
@@ -191,8 +195,8 @@ class Engine:
         if not valid:
             raise ValueError('Practice has no calibrated readings')
         with self.db() as db:
-            return db.execute('INSERT INTO range_practices(profile_id,created,source,calibration,minimums,maximums,sample_count) VALUES (?,?,?,?,?,?,?)',
-                              (pid,time.time(),source,json.dumps(calibration),json.dumps(minimums),json.dumps(maximums),sample_count)).lastrowid
+            return db.execute('INSERT INTO range_practices(profile_id,created,source,calibration,minimums,maximums,sample_count,exercise_mode) VALUES (?,?,?,?,?,?,?,?)',
+                              (pid,time.time(),source,json.dumps(calibration),json.dumps(minimums),json.dumps(maximums),sample_count,exercise_mode)).lastrowid
 
     def range_practices(self, pid):
         current = self.profile(pid)['curl']

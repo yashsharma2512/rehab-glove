@@ -50,17 +50,26 @@
   </section>
 
   <section class="page" id="page-practice" hidden>
-    <div class="section-heading"><div><span class="eyebrow">MOVE AT YOUR OWN PACE</span><h2>Practice your range</h2></div><span class="tag">Passive · no servo movement</span></div>
+    <div class="section-heading"><div><span class="eyebrow">MOVE AT YOUR OWN PACE</span><h2>Practice your range</h2></div><span class="tag" id="practice-mode-label">Passive · no servo movement</span></div>
     <article class="panel"><h3>Observe your comfortable movement</h3><p>Move slowly within your comfortable range. Start and finish when you are ready. The cards show the smallest and largest calibrated curl values seen during this practice.</p>
     <p class="fine-print">Values are percentages of your saved straight-to-curl calibration, clipped to 0–100%. They are not measured joint angles, prescribed targets, or safe limits. Finish practice to save the observed range to this user on this computer.</p>
     <div class="cal-actions"><button type="button" class="button primary" id="practice-start">Start practice</button><button type="button" class="button" id="practice-finish" disabled>Finish practice</button></div>
     <p class="results" id="practice-status" role="status">Connect your glove and select a calibrated user to begin.</p></article>
+    <details class="panel" style="margin-top:16px"><summary>Servo flex-follow exercise · dummy bench only</summary>
+      <p>This mode moves selected servos as their calibrated flex sensors bend. Use only an unloaded dummy rig, never on a person. It has no force feedback or software speed limit; movement can be sudden.</p>
+      <p class="fine-print">Choose each servo's zero and signed travel. Confirm an independent servo power cutoff and mechanical release are available. The GPIO23 stop input and heartbeat stop PWM but do not cut power or guarantee release.</p>
+      <div id="bench-practice-rows" class="servo-rows"></div>
+      <label class="check-label"><input id="bench-practice-confirm" type="checkbox"> This is an unloaded dummy bench; no person is wearing or connected to the mechanism.</label>
+      <button type="button" class="button primary" id="bench-practice-start">Start bench follow</button>
+      <button type="button" class="button stop" id="bench-practice-stop">Stop servos</button>
+      <p id="bench-practice-status" class="results" role="status">Set the rig up, then start explicitly. Demo mode cannot drive servos.</p>
+    </details>
     <details class="panel" style="margin-top:16px"><summary>Set reference bands (optional)</summary><p>Choose percentage ranges to display beside your readings. These are personal visual references only; they do not control the servos or establish safe limits.</p><form id="practice-band-form"><div class="angle-fields" id="practice-band-fields"></div><button class="button" type="submit">Apply reference bands</button></form></details>
     <div class="section-heading"><div><span class="eyebrow">OBSERVED THIS PRACTICE</span><h2>Your movement so far</h2></div></div>
     <div class="finger-grid" id="practice-cards"></div>
-    <div class="bottom-note"><span class="note-mark" aria-hidden="true">i</span><p>Practice is observational and does not start assistance. Curl percentage is not grip strength. Stop if movement is uncomfortable, painful, or causes symptoms to worsen.</p></div>
+    <div class="bottom-note"><span class="note-mark" aria-hidden="true">i</span><p>Passive practice does not start assistance. Bench follow is only for an unloaded dummy. Curl percentage is not grip strength. Stop if movement is uncomfortable, painful, or causes symptoms to worsen.</p></div>
     <div class="section-heading"><div><span class="eyebrow">YOUR RECENT PRACTICE</span><h2>Observed range over time</h2></div></div>
-    <article class="panel"><p class="fine-print">Compare sessions using the same calibration and connection type. Changes in glove fit, sensor readings, effort or calibration can affect results; these values do not measure grip strength.</p><div id="practice-history" class="results" role="status">Select a user to see practice history.</div></article>
+    <article class="panel"><p class="fine-print">Compare sessions using the same calibration, connection type, and exercise mode. Changes in glove fit, sensor readings, effort or calibration can affect results; these values do not measure grip strength.</p><div id="practice-history" class="results" role="status">Select a user to see practice history.</div></article>
   </section>
 
   <section class="page" id="page-sessions" hidden>
@@ -86,4 +95,5 @@
 <dialog id="user-dialog"><form id="user-form"><div class="dialog-heading"><h2>A place for your progress</h2><button class="icon-button" type="button" data-close="user-dialog" aria-label="Close new user dialog">×</button></div><label for="new-name">User name</label><input id="new-name" maxlength="80" required autocomplete="off" placeholder="Enter a name"><button class="button primary full" type="submit">Create user</button></form></dialog>
 <dialog id="shutdown-dialog"><div class="dialog-heading"><h2>Close the glove application?</h2></div><p>This stops the local server and sends a stop command to the glove. Use the physical release if tension remains.</p><div class="dialog-actions"><button class="button" data-close="shutdown-dialog">Keep open</button><button class="button stop" id="shutdown-confirm">Close application</button></div></dialog>
 <script src="/assets/servos.js" defer></script>
+<script src="/assets/bench-practice.js" defer></script>
 </body></html>

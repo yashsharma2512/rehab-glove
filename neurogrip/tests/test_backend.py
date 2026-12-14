@@ -323,6 +323,18 @@ class BackendTests(unittest.TestCase):
         self.assertFalse(self.client.get(f'/api/profiles/{self.pid}/range-practices').json['practices'][0]['same_calibration'])
         self.assertEqual(self.client.post(f'/api/profiles/{self.pid}/range-practices', json=payload).status_code,400)
 
+    def test_bench_follow_history_is_distinct_and_demo_is_rejected(self):
+        self.engine.save_calibration(self.pid, {0:[1000,None,0]}, {0:[2000,None,0]})
+        data={'minimums':[10,None,None,None], 'maximums':[70,None,None,None],
+              'source':'USB', 'sample_count':8, 'calibration':self.engine.profile(self.pid)['curl'],
+              'exercise_mode':'bench_follow'}
+        response=self.client.post(f'/api/profiles/{self.pid}/range-practices',json=data)
+        self.assertEqual(response.status_code,201,response.json)
+        rows=self.client.get(f'/api/profiles/{self.pid}/range-practices').json['practices']
+        self.assertEqual(rows[0]['exercise_mode'],'bench_follow')
+        data['source']='Demo'
+        self.assertEqual(self.client.post(f'/api/profiles/{self.pid}/range-practices',json=data).status_code,400)
+
     def test_range_practice_rejects_bad_ranges_and_too_few_samples(self):
         self.engine.save_calibration(self.pid, {0:[1000,None,0]}, {0:[2000,None,0]})
         data={'minimums':[10,None,None,None], 'maximums':[70,None,None,None],
