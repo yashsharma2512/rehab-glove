@@ -262,6 +262,19 @@ class BackendTests(unittest.TestCase):
         self.assertIn('Middle finger low relaxed baseline accepted', response.json['note'])
         self.assertIsNone(self.engine.sessions()[0]['quality_warning'])
 
+    def test_middle_and_pinky_low_are_accepted_with_channel_masks(self):
+        self.fill(raw=1000, fault='sensor_rail', duration=6)
+        for sample in self.stream.samples:
+            sample['raw'] = [1000, 0, 1000, 14]
+            sample['sensor_low_mask'], sample['sensor_high_mask'] = 10, 0
+        response = self.client.post(f'/api/profiles/{self.pid}/sessions', json={'seconds': 6})
+        self.assertEqual(response.status_code, 201, response.json)
+        self.assertIsNone(response.json['warning'])
+        self.assertIn('Middle and Pinky', response.json['note'])
+        self.assertIsNone(self.engine.sessions()[0]['quality_warning'])
+        with patch.object(self.engine, 'identify', return_value={'match': None, 'reason': 'test'}):
+            self.assertEqual(self.client.post('/api/identify', json={'seconds': 6}).status_code, 200)
+
     def test_legacy_firmware_keeps_aggregate_rail_fault_ambiguous(self):
         self.fill(raw=1000, fault='sensor_rail', duration=6)
         for sample in self.stream.samples: sample['raw'] = [1000, 0, 1000, 1000]
@@ -273,9 +286,9 @@ class BackendTests(unittest.TestCase):
         self.fill(raw=1000, fault='sensor_rail', duration=6)
         for sample in self.stream.samples:
             sample['raw'] = [1000, 0, 1000, 1000]
-            sample['sensor_low_mask'], sample['sensor_high_mask'] = 10, 0
+            sample['sensor_low_mask'], sample['sensor_high_mask'] = 6, 0
         response = self.client.post(f'/api/profiles/{self.pid}/sessions', json={'seconds': 6})
-        self.assertIn('pinky', response.json['warning'])
+        self.assertIn('ring', response.json['warning'])
         self.assertIsNotNone(self.engine.sessions()[0]['quality_warning'])
 
     def test_pattern_matching_accepts_middle_low_with_firmware_masks(self):
@@ -290,7 +303,7 @@ class BackendTests(unittest.TestCase):
         identify.assert_called_once()
 
     def test_pattern_matching_rejects_other_or_unidentified_fault(self):
-        for masks in ((10, 0), (None, None)):
+        for masks in ((6, 0), (None, None)):
             self.fill(raw=1000, fault='sensor_rail', duration=6)
             for sample in self.stream.samples:
                 sample['raw'] = [1000, 0, 1000, 1000]

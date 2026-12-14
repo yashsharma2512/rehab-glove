@@ -72,6 +72,17 @@ class ServoTests(unittest.TestCase):
         self.assertEqual(self.start().status_code, 400)
         self.assertEqual(self.commands, [])
 
+    def test_stale_window_heartbeat_does_not_stop_newer_session(self):
+        old_token = self.start().json['token']
+        new_token = self.start().json['token']
+        before = list(self.commands)
+        response = self.client.post('/api/servos/heartbeat', json={'token':old_token})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json['code'], 'servo_session_replaced')
+        self.assertEqual(self.commands, before)
+        self.assertEqual(self.stream.servo_session['token'], new_token)
+        self.assertEqual(self.client.post('/api/servos/heartbeat', json={'token':new_token}).status_code, 200)
+
     def test_stop_invalidates_browser_lease(self):
         token = self.start().json['token']
         self.client.post('/api/stop')

@@ -24,7 +24,7 @@ async function renewServos(token) {
   try {
     await api('servos/heartbeat',{token});
     if(token===servoToken)servoTimer=setTimeout(()=>renewServos(token),180);
-  } catch(error) {servoToken=null;clearTimeout(servoTimer);api('stop',{}).catch(()=>{});notify(error.message,true);}
+  } catch(error) {if(token!==servoToken)return;servoToken=null;clearTimeout(servoTimer);if(error.code!=='servo_session_replaced')api('stop',{}).catch(()=>{});notify(error.message,true);}
 }
 async function startServos(mode, selected) {
   requireLive();requireIdle();
@@ -50,7 +50,7 @@ $('servo-rows').addEventListener('change',()=>{if(servoToken)stopServos().catch(
 $('servo-bench').addEventListener('change',()=>{if(!$('servo-bench').checked && servoToken)stopServos().catch(()=>{});});
 window.addEventListener('hashchange',()=>{if(location.hash!=='#assistance' && (servoToken || servoStarting))stopServos().catch(()=>{});});
 document.addEventListener('visibilitychange',()=>{if(document.hidden && (servoToken || servoStarting))stopServos().catch(()=>{});});
-window.addEventListener('pagehide',()=>{servoToken=null;clearTimeout(servoTimer);navigator.sendBeacon('/api/stop',new Blob(['{}'],{type:'application/json'}));});
+window.addEventListener('pagehide',()=>{const active=!!servoToken || servoStarting;servoToken=null;clearTimeout(servoTimer);if(active)navigator.sendBeacon('/api/stop',new Blob(['{}'],{type:'application/json'}));});
 setInterval(()=>{
   const sample=state.servoSample;
   const connected=state.connected;

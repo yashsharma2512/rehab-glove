@@ -96,9 +96,12 @@ def register_servos(service):
     def heartbeat():
         with stream.command_lock:
             session = stream.servo_session
+            if session and request.get_json().get('token') != session['token']:
+                return jsonify(error='Servo session was replaced by another window. Start again explicitly.',
+                               code='servo_session_replaced'), 409
             sample = live()
-            if (not session or request.get_json().get('token') != session['token'] or
-                    sample['boot'] != session['boot'] or time.monotonic() - session['last'] > .6):
+            if (not session or sample['boot'] != session['boot'] or
+                    time.monotonic() - session['last'] > .6):
                 stream.command('STOP')
                 raise ValueError('Servo session expired. Start again explicitly')
             stream.command('HEARTBEAT')

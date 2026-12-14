@@ -42,7 +42,11 @@ async function renewBenchFollow(token) {
     await api('servos/heartbeat',{token});
     if (token===benchToken) benchTimer=setTimeout(()=>renewBenchFollow(token),180);
   } catch(error) {
-    if (token===benchToken) finishPractice('Bench follow stopped: heartbeat failed. Cut power if movement continues.');
+    if (token!==benchToken) return;
+    if (error.code==='servo_session_replaced') {
+      benchEpoch++; benchToken=null; clearTimeout(benchTimer); practice.mode='passive';
+      finishPractice('This bench session was replaced by another window. Check the rig and its current controller.');
+    } else finishPractice('Bench follow stopped: heartbeat failed. Cut power if movement continues.');
   }
 }
 async function startBenchFollow() {
@@ -90,6 +94,11 @@ $('bench-practice-confirm').addEventListener('change',()=>{
 });
 benchRows.addEventListener('change',()=>{
   if (practice.mode==='bench_follow' && (practice.running || practice.starting)) finishPractice('Bench settings changed; servo stop sent.');
+});
+window.addEventListener('pagehide',()=>{
+  const active=!!benchToken || benchStopping || practice.mode==='bench_follow';
+  benchEpoch++; benchToken=null; clearTimeout(benchTimer);
+  if (active) navigator.sendBeacon('/api/stop',new Blob(['{}'],{type:'application/json'}));
 });
 document.addEventListener('visibilitychange',()=>{
   if (document.hidden && practice.mode==='bench_follow') finishPractice('Bench follow stopped because the page was hidden.');

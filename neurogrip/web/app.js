@@ -13,7 +13,7 @@ async function api(path, data, method) {
     const response = await fetch('/api/' + path, {method:method || (data === undefined ? 'GET' : 'POST'),
       headers:data === undefined ? {} : {'Content-Type':'application/json'}, body:data === undefined ? undefined : JSON.stringify(data), signal:controller.signal});
     const result = await response.json().catch(() => ({error:'The local server could not complete this request.'}));
-    if (!response.ok) throw new Error(result.error || 'Request failed.');
+    if (!response.ok) { const error=new Error(result.error || 'Request failed.'); error.code=result.code; throw error; }
     return result;
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('Connection timed out. Check the glove is powered on.');
@@ -277,9 +277,9 @@ function practiceSampleIssue(live) {
   if (practice.mode==='bench_follow' && sample.fault==='physical_stop') return 'Bench follow stopped: the physical stop loop is open.';
   if (!['', 'physical_stop', 'sensor_rail'].includes(sample.fault || '')) return 'Practice stopped: the glove reported a fault.';
   const low=sample.sensor_low_mask, high=sample.sensor_high_mask;
-  if ((Number.isInteger(low) && (low & ~2)) || (Number.isInteger(high) && high)) return 'Practice stopped: a sensor is near an ADC limit. Check its wiring.';
+  if ((Number.isInteger(low) && (low & ~10)) || (Number.isInteger(high) && high)) return 'Practice stopped: a sensor is near an ADC limit. Check its wiring.';
   if (sample.fault==='sensor_rail' && (!Number.isInteger(low) || !Number.isInteger(high) || !(low || high))) return 'Practice stopped: the sensor fault cannot be identified. Check the glove firmware and wiring.';
-  if (sample.raw?.some((value,i)=>value>4075 || (i!==1 && value<20))) return 'Practice stopped: a sensor is near an ADC limit. Check its wiring.';
+  if (sample.raw?.some((value,i)=>value>4075 || (![1,3].includes(i) && value<20))) return 'Practice stopped: a sensor is near an ADC limit. Check its wiring.';
   return '';
 }
 function updatePractice(live) {
@@ -365,7 +365,7 @@ async function poll() {
       $(`delta-${i}`).textContent='Change '+(delta!==null && delta!==undefined?display(delta)+' ADC':'—');
       const sensorRaw = live.sensor_health?.[i]?.raw;
       $(`health-${i}`).textContent=live.sensor_health?.[i]?.near_rail
-        ? (i===1 && sensorRaw<20 ? 'Low relaxed baseline accepted · verify wiring' : 'Near ADC limit · check sensor wiring') : '';
+        ? ([1,3].includes(i) && sensorRaw<20 ? 'Low relaxed baseline accepted · verify wiring' : 'Near ADC limit · check sensor wiring') : '';
       const reading=live.calibration_readings?.[i];
       $(`cal-reading-${i}`).textContent=reading?`${names[i]} · raw ${reading.raw} · straight ${reading.open_raw ?? 'not captured'} · change ${reading.change_adc ?? '—'}`:`${names[i]} · waiting for data`;
       $(`percent-${i}`).textContent='Curl '+(percent!==null && percent!==undefined?display(percent)+'%':'—');
