@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 const names = ['Index', 'Middle', 'Ring', 'Pinky'];
 const state = {profile:null, profiles:[], current:null, mode:null, connected:false, calibration:false, recording:false, updating:false, recordId:0, noticeTimer:null, stopped:false};
 const targetCurl = [0,0,0,0], drawnCurl = [0,0,0,0];
+const practice = {running:false, starting:false, profile:null, min:[], max:[], boot:null, lastMs:null};
 state.minZeroRevision=0;
 
 async function api(path, data, method) {
@@ -31,13 +32,14 @@ function notify(message, error=false) {
 function safe(action) { return async event => { try { await action(event); } catch(error) { notify(error.message, true); } }; }
 function requireProfile() { if (!state.profile) throw new Error('Create or choose a user first.'); return state.profile; }
 function requireLive() { if (!state.connected) throw new Error('Connect your glove first, or try Demo.'); }
-function requireIdle() { if(state.recording || state.calibration || state.updating) throw new Error('Finish the current recording, calibration or firmware update first.'); }
-function syncLocks() { $('profile-select').disabled = state.calibration || state.recording || state.updating; }
+function requireIdle() { if(state.recording || state.calibration || state.updating || practice.running || practice.starting) throw new Error('Finish the current recording, calibration or firmware update first.'); }
+function syncLocks() { $('profile-select').disabled = state.calibration || state.recording || state.updating || practice.running || practice.starting; }
 function navigate() {
-  const page = ['dashboard','calibration','sessions','profiles','firmware','assistance'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
+  const page = ['dashboard','calibration','practice','sessions','profiles','firmware','assistance'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
+  if (page !== 'practice' && (practice.running || practice.starting)) finishPractice('Practice ended because you left the page.');
   for(const item of document.querySelectorAll('.page')) item.hidden = item.id !== 'page-' + page;
   for(const item of document.querySelectorAll('[data-page]')) { item.classList.toggle('active', item.dataset.page === page); if(item.dataset.page===page) item.setAttribute('aria-current','page'); else item.removeAttribute('aria-current'); }
-  $('page-title').textContent = {dashboard:'Small movements. New possibilities.', calibration:'A baseline that belongs to you.',sessions:'Make room for a little progress.',profiles:'Every hand has its own story.',firmware:'A fresh start for your glove.',assistance:'Zero your servos. Follow your movement.'}[page];
+  $('page-title').textContent = {dashboard:'Small movements. New possibilities.', calibration:'A baseline that belongs to you.',practice:'Practice at your own pace.',sessions:'Make room for a little progress.',profiles:'Every hand has its own story.',firmware:'A fresh start for your glove.',assistance:'Zero your servos. Follow your movement.'}[page];
 }
 window.addEventListener('hashchange',navigate);
 function buildCards() {
@@ -45,6 +47,9 @@ function buildCards() {
     const card = document.createElement('article'); card.className='finger-card';
     card.innerHTML=`<h3><span class="finger-dot"></span>${name}</h3><div class="angle-value" id="value-${i}">—</div><div class="angle-label" id="unit-${i}">awaiting calibration</div><progress id="curl-${i}" max="100" value="0" aria-label="${name} curl"></progress><div class="finger-meta"><span id="raw-${i}">Raw ADC —</span><span id="delta-${i}">Change —</span><span id="percent-${i}">Curl —</span></div><p class="sensor-warning" id="health-${i}"></p>`;
     $('finger-cards').append(card);
+    const practiceCard=document.createElement('article'); practiceCard.className='finger-card';
+    practiceCard.innerHTML=`<h3><span class="finger-dot"></span>${name}</h3><div class="angle-value" id="practice-current-${i}">—</div><div class="angle-label">calibrated curl</div><progress id="practice-curl-${i}" max="100" value="0" aria-label="${name} calibrated curl"></progress><div class="finger-meta"><span id="practice-range-${i}">Observed: —</span></div>`;
+    $('practice-cards').append(practiceCard);
     const diagnostic=document.createElement('div');diagnostic.id=`cal-reading-${i}`;diagnostic.textContent=name+': waiting for data';$('cal-readings').append(diagnostic);
     const individual=document.createElement('div');individual.className='individual-row';
     const label=document.createElement('strong');label.textContent=name;individual.append(label);
@@ -79,6 +84,10 @@ async function loadProfiles(preferred) {
   await selectProfile(state.profiles.some(p=>p.id===Number(chosen)) ? Number(chosen) : state.profiles[0].id);
 }
 async function selectProfile(id) {
+  if (Number(id)!==state.profile) {
+    names.forEach((_,i)=>{ $(`practice-current-${i}`).textContent='—'; $(`practice-range-${i}`).textContent='Observed: —'; $(`practice-curl-${i}`).value=0; });
+    $('practice-status').textContent='Connect your glove and select a calibrated user to begin.';
+  }
   state.profile=Number(id);state.current=await api('profiles/'+state.profile);
   $('profile-select').value=state.profile;
   document.querySelectorAll('[data-user]').forEach(row=>row.classList.toggle('selected',Number(row.dataset.user)===state.profile));
@@ -220,6 +229,62 @@ async function record(kind) {
   }
 }
 function cancelRecord() {++state.recordId;state.recording=false;syncLocks();$('record-cancel').hidden=true;$('record-progress').hidden=true;$('record-title').textContent='Recording cancelled';$('record-description').textContent='Collection stopped. Any recording already saved is kept.';document.querySelectorAll('[data-record]').forEach(b=>b.disabled=false);}
+function finishPractice(message='Practice finished. The displayed range is from this practice only.') {
+  practice.running=false; practice.starting=false; practice.profile=null;
+  $('practice-start').disabled=false; $('practice-finish').disabled=true;
+  $('practice-status').textContent=message; syncLocks();
+}
+function practiceSampleIssue(live) {
+  if (!live?.connected || !live.sample) return 'Practice stopped: sensor readings are unavailable.';
+  const sample=live.sample;
+  if (sample.armed) return 'Practice stopped: servo assistance is active.';
+  if (!['', 'physical_stop', 'sensor_rail'].includes(sample.fault || '')) return 'Practice stopped: the glove reported a fault.';
+  const low=sample.sensor_low_mask, high=sample.sensor_high_mask;
+  if ((Number.isInteger(low) && (low & ~2)) || (Number.isInteger(high) && high)) return 'Practice stopped: a sensor is near an ADC limit. Check its wiring.';
+  if (sample.fault==='sensor_rail' && (!Number.isInteger(low) || !Number.isInteger(high) || !(low || high))) return 'Practice stopped: the sensor fault cannot be identified. Check the glove firmware and wiring.';
+  if (sample.raw?.some((value,i)=>value>4075 || (i!==1 && value<20))) return 'Practice stopped: a sensor is near an ADC limit. Check its wiring.';
+  return '';
+}
+function updatePractice(live) {
+  if (!practice.running) return;
+  const issue=practiceSampleIssue(live);
+  if (issue) {finishPractice(issue); return;}
+  const sample=live.sample;
+  if (practice.profile!==state.profile || sample.boot!==practice.boot) {finishPractice('Practice stopped because the user or glove changed.');return;}
+  if (!Number.isFinite(sample.device_ms)) {finishPractice('Practice stopped: sensor timing is unavailable.');return;}
+  if (practice.lastMs!==null && sample.device_ms===practice.lastMs) return;
+  if (practice.lastMs!==null && (sample.device_ms<practice.lastMs || sample.device_ms-practice.lastMs>500)) {finishPractice('Practice stopped: sensor readings were interrupted. Start again when the connection is stable.');return;}
+  practice.lastMs=sample.device_ms;
+  names.forEach((name,i)=>{
+    const value=live.curl_percent?.[i];
+    if (!Number.isFinite(value)) { $(`practice-current-${i}`).textContent='—'; $(`practice-range-${i}`).textContent='Not calibrated'; return; }
+    const percent=Math.max(0,Math.min(100,value));
+    practice.min[i]=practice.min[i]===null?percent:Math.min(practice.min[i],percent);
+    practice.max[i]=practice.max[i]===null?percent:Math.max(practice.max[i],percent);
+    $(`practice-current-${i}`).textContent=`${Math.round(percent)}%`;
+    $(`practice-curl-${i}`).value=percent;
+    $(`practice-range-${i}`).textContent=`Observed: ${Math.round(practice.min[i])}–${Math.round(practice.max[i])}%`;
+  });
+}
+async function startPractice() {
+  requireIdle(); requireLive(); const profile=requireProfile();
+  if (!state.current?.curl?.some(Boolean)) throw new Error('Calibrate at least one finger before starting practice.');
+  practice.starting=true; $('practice-start').disabled=true; syncLocks();
+  try {
+    await api('stop',{});
+    const live=await api(`live?profile_id=${profile}`);
+    if (!practice.starting || location.hash!=='#practice' || profile!==state.profile) return;
+    const issue=practiceSampleIssue(live); if (issue) throw new Error(issue);
+    if (!live.curl_percent?.some(Number.isFinite)) throw new Error('No calibrated finger readings are available.');
+    practice.min=names.map(()=>null); practice.max=names.map(()=>null);
+    practice.profile=profile; practice.boot=live.sample.boot; practice.lastMs=null;
+    practice.running=true; practice.starting=false;
+    $('practice-finish').disabled=false;
+    $('practice-status').textContent='Practice in progress. Move comfortably; the cards show the range observed so far.';
+    updatePractice(live); syncLocks();
+  } catch(error) {finishPractice('Practice did not start. '+error.message); throw error;}
+}
+
 async function poll() {
   if(state.stopped) return;
   try {
@@ -228,6 +293,7 @@ async function poll() {
     if((live.zero_revision || 0)<state.minZeroRevision) {setTimeout(poll,125);return;}
     state.connected=live.connected;
     state.servoSample=live.sample;
+    updatePractice(live);
     $('status-dot').classList.toggle('connected',live.connected);
     $('connection-title').textContent=live.connected?(state.mode==='Demo'?'Demo glove connected':'Your glove is connected'):(state.mode?'Waiting for your glove':'Your glove is waiting');
     $('connection-subtitle').textContent=live.connected?(live.sample.fault?'Input status: '+live.sample.fault.replaceAll('_',' '):'Fresh sensor readings · Assistance '+(live.sample.armed?'active':'stopped')):(state.mode==='USB' && live.error && /could not open port|FileNotFoundError/i.test(live.error)?'USB port unavailable. Reconnect the glove, then choose its current port in Connection settings.':state.mode && live.error && !['Not connected','Disconnected'].includes(live.error)?live.error:state.mode?'No fresh sensor readings. Check glove power and connection.':'Power it on, then choose how to connect.');
@@ -258,7 +324,7 @@ async function poll() {
       $(`curl-${i}`).value=Math.max(0,Math.min(100,percent || 0));
       targetCurl[i]=Math.max(0,Math.min(100,percent ?? (preview && delta!==null && delta!==undefined?delta/8:0)));
     }
-  } catch(error) {if(state.stopped)return;state.connected=false;$('connection-title').textContent='Local server unavailable';$('connection-subtitle').textContent='Reopen the NeuroGrip website from your local launcher.';$('status-dot').classList.remove('connected');targetCurl.fill(0);}
+  } catch(error) {if(practice.running)finishPractice('Practice stopped: the local server is unavailable.');if(state.stopped)return;state.connected=false;$('connection-title').textContent='Local server unavailable';$('connection-subtitle').textContent='Reopen the NeuroGrip website from your local launcher.';$('status-dot').classList.remove('connected');targetCurl.fill(0);}
   setTimeout(poll,125);
 }
 
@@ -331,6 +397,8 @@ $('zero-sensors').addEventListener('click',safe(async()=>{
 for(const id of ['new-profile-open','new-user-card','profile-create']) $(id).addEventListener('click',safe(async()=>{requireIdle();$('user-dialog').showModal();}));
 $('user-form').addEventListener('submit',safe(async event=>{event.preventDefault();requireIdle();const result=await api('profiles',{name:$('new-name').value.trim()});await loadProfiles(result.id);$('user-dialog').close();$('new-name').value='';notify('User created. You can now capture a baseline.');}));
 $('profile-select').addEventListener('change',safe(async()=>{requireIdle();await selectProfile($('profile-select').value);}));
+$('practice-start').addEventListener('click',safe(startPractice));
+$('practice-finish').addEventListener('click',()=>finishPractice());
 $('go-calibration').addEventListener('click',()=>location.hash=state.current?.curl?.some(Boolean)?'sessions':'calibration');
 $('cal-start').addEventListener('click',safe(startCalibration));$('cal-baseline').addEventListener('click',safe(captureBaseline));$('cal-curl').addEventListener('click',safe(captureCurl));$('cal-cancel').addEventListener('click',safe(cancelCalibration));
 $('individual-done').addEventListener('click',safe(async()=>{if(state.fingerBusy)throw new Error('Wait for the capture to finish.');await api('calibration/cancel',{});await setDemoPose('move');calibrationState('save');await selectProfile(requireProfile());notify('Individual calibration finished. Saved finger ranges are kept.');}));

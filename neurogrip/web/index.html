@@ -9,6 +9,7 @@
   <nav aria-label="Main navigation">
     <a href="#dashboard" class="nav-item active" data-page="dashboard" aria-label="Overview"><span aria-hidden="true">◫</span> Overview</a>
     <a href="#calibration" class="nav-item" data-page="calibration" aria-label="Calibration"><span aria-hidden="true">◎</span> Calibration</a>
+    <a href="#practice" class="nav-item" data-page="practice" aria-label="Range practice"><span aria-hidden="true">◇</span> Range practice</a>
     <a href="#sessions" class="nav-item" data-page="sessions" aria-label="Movement sessions"><span aria-hidden="true">≋</span> Movement sessions</a>
     <a href="#profiles" class="nav-item" data-page="profiles" aria-label="User profiles"><span aria-hidden="true">♙</span> User profiles</a>
     <a href="#assistance" class="nav-item" data-page="assistance" aria-label="Servo assistance"><span aria-hidden="true">↗</span> Servo assistance</a>
@@ -46,6 +47,17 @@
   <section class="page" id="page-calibration" hidden>
     <div class="section-heading"><div><span class="eyebrow">PERSONALIZE YOUR GLOVE</span><h2>Find your comfortable range</h2></div><span class="tag">Assistance stopped during capture</span></div>
     <div class="calibration-layout"><article class="panel calibration-card"><div class="steps"><span class="step active" id="step-straight">Straight hand</span><span class="step" id="step-curl">Comfortable curl</span><span class="step" id="step-save">Saved</span></div><div class="pose-icon" aria-hidden="true">✋</div><h2 id="cal-title">Begin with your hand at rest</h2><p id="cal-description">Keep your hand straight, or use your comfortable starting pose. We’ll make this your personal baseline.</p><div class="cal-actions"><button class="button primary" id="cal-start">Start calibration</button><button class="button primary" id="cal-baseline" hidden>Capture straight hand</button><button class="button primary" id="cal-curl" hidden>Capture curl and save</button><button class="button quiet" id="cal-cancel" hidden>Cancel</button></div><div id="cal-wait" class="muted" aria-live="polite"></div><p id="cal-message" class="results" role="status"></p><div id="cal-readings" class="cal-readings" aria-label="Live calibration sensor readings"></div><section class="individual-cal"><h3>Calibrate one finger at a time</h3><p>Hold one finger straight and capture it. Curl that finger, capture it, then save its range. Other fingers keep their saved settings.</p><div id="individual-fingers"></div><button class="button" id="individual-done" type="button">Finish individual calibration</button></section><details class="angle-options"><summary>I have measured reference angles</summary><p>Enter the curl angle measured from your baseline for each finger. Leave blank to use percentages.</p><div class="angle-fields" id="angle-fields"></div></details></article><article class="panel helper-panel"><span class="eyebrow">A FEW THINGS TO KNOW</span><h3>Go at your own pace.</h3><p>Hold each pose steady for at least two seconds. Curl only as far as feels comfortable.</p><hr><h3>Small changes can count.</h3><p>Calibration checks each finger against its captured noise. Each finger uses its own straight-to-curl range, even near zero. Small or noisy ranges get a warning; only identical readings cannot define a range.</p><hr><h3>Glove moved? Capture again.</h3><p>Recalibrate when you remove the glove or change how the sensors sit on your fingers.</p><p class="fine-print">Demo mode supplies steady poses so you can try this workflow without hardware.</p></article></div>
+  </section>
+
+  <section class="page" id="page-practice" hidden>
+    <div class="section-heading"><div><span class="eyebrow">MOVE AT YOUR OWN PACE</span><h2>Practice your range</h2></div><span class="tag">Passive · no servo movement</span></div>
+    <article class="panel"><h3>Observe your comfortable movement</h3><p>Move slowly within your comfortable range. Start and finish when you are ready. The cards show the smallest and largest calibrated curl values seen during this practice.</p>
+    <p class="fine-print">Values are percentages of your saved straight-to-curl calibration, clipped to 0–100%. They are not measured joint angles, prescribed targets, or safe limits. The results stay on this page until you start again, switch user, or close the app.</p>
+    <div class="cal-actions"><button type="button" class="button primary" id="practice-start">Start practice</button><button type="button" class="button" id="practice-finish" disabled>Finish practice</button></div>
+    <p class="results" id="practice-status" role="status">Connect your glove and select a calibrated user to begin.</p></article>
+    <div class="section-heading"><div><span class="eyebrow">OBSERVED THIS PRACTICE</span><h2>Your movement so far</h2></div></div>
+    <div class="finger-grid" id="practice-cards"></div>
+    <div class="bottom-note"><span class="note-mark" aria-hidden="true">i</span><p>Practice is observational and does not start assistance. Stop if movement is uncomfortable, painful, or causes symptoms to worsen.</p></div>
   </section>
 
   <section class="page" id="page-sessions" hidden>
