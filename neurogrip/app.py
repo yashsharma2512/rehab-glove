@@ -262,6 +262,14 @@ def create_app(db_path=None, stream=None):
                 'An ADC reading of zero can also indicate clipping or disconnection; verify the wiring.') if middle_baseline else None
         return warning, note
 
+    @app.route('/api/profiles/<int:pid>/range-practices', methods=['GET', 'POST'])
+    def range_practices(pid):
+        if request.method == 'GET':
+            return jsonify(practices=engine.range_practices(pid))
+        data = payload()
+        return jsonify(id=engine.save_range_practice(pid, data['minimums'], data['maximums'],
+                       data['source'], data['sample_count'], data['calibration'])), 201
+
     @app.post('/api/profiles/<int:pid>/sessions')
     def record(pid):
         samples = window(payload(), allow_sensor_fault=True)

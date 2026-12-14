@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const names = ['Index', 'Middle', 'Ring', 'Pinky'];
 const state = {profile:null, profiles:[], current:null, mode:null, connected:false, calibration:false, recording:false, updating:false, recordId:0, noticeTimer:null, stopped:false};
 const targetCurl = [0,0,0,0], drawnCurl = [0,0,0,0];
-const practice = {running:false, starting:false, profile:null, min:[], max:[], boot:null, lastMs:null};
+const practice = {running:false, starting:false, profile:null, min:[], max:[], boot:null, lastMs:null, sampleCount:0, source:null, calibration:null};
 state.minZeroRevision=0;
 
 async function api(path, data, method) {
@@ -48,8 +48,12 @@ function buildCards() {
     card.innerHTML=`<h3><span class="finger-dot"></span>${name}</h3><div class="angle-value" id="value-${i}">—</div><div class="angle-label" id="unit-${i}">awaiting calibration</div><progress id="curl-${i}" max="100" value="0" aria-label="${name} curl"></progress><div class="finger-meta"><span id="raw-${i}">Raw ADC —</span><span id="delta-${i}">Change —</span><span id="percent-${i}">Curl —</span></div><p class="sensor-warning" id="health-${i}"></p>`;
     $('finger-cards').append(card);
     const practiceCard=document.createElement('article'); practiceCard.className='finger-card';
-    practiceCard.innerHTML=`<h3><span class="finger-dot"></span>${name}</h3><div class="angle-value" id="practice-current-${i}">—</div><div class="angle-label">calibrated curl</div><progress id="practice-curl-${i}" max="100" value="0" aria-label="${name} calibrated curl"></progress><div class="finger-meta"><span id="practice-range-${i}">Observed: —</span></div>`;
+    practiceCard.innerHTML=`<h3><span class="finger-dot"></span>${name}</h3><div class="angle-value" id="practice-current-${i}">—</div><div class="angle-label">calibrated curl</div><progress id="practice-curl-${i}" max="100" value="0" aria-label="${name} calibrated curl"></progress><div class="finger-meta"><span id="practice-range-${i}">Observed: —</span></div><p class="fine-print" id="practice-band-${i}">Reference band: not set</p>`;
     $('practice-cards').append(practiceCard);
+    const bandLabel=document.createElement('label'); bandLabel.textContent=`${name} reference band (%)`;
+    const bandMin=document.createElement('input'); bandMin.type='number'; bandMin.min='0'; bandMin.max='100'; bandMin.step='1'; bandMin.id=`practice-min-${i}`; bandMin.placeholder='Minimum (optional)'; bandMin.setAttribute('aria-label',`${name} reference minimum percent`);
+    const bandMax=document.createElement('input'); bandMax.type='number'; bandMax.min='0'; bandMax.max='100'; bandMax.step='1'; bandMax.id=`practice-max-${i}`; bandMax.placeholder='Maximum (optional)'; bandMax.setAttribute('aria-label',`${name} reference maximum percent`);
+    bandLabel.append(bandMin,bandMax); $('practice-band-fields').append(bandLabel);
     const diagnostic=document.createElement('div');diagnostic.id=`cal-reading-${i}`;diagnostic.textContent=name+': waiting for data';$('cal-readings').append(diagnostic);
     const individual=document.createElement('div');individual.className='individual-row';
     const label=document.createElement('strong');label.textContent=name;individual.append(label);
@@ -85,14 +89,14 @@ async function loadProfiles(preferred) {
 }
 async function selectProfile(id) {
   if (Number(id)!==state.profile) {
-    names.forEach((_,i)=>{ $(`practice-current-${i}`).textContent='—'; $(`practice-range-${i}`).textContent='Observed: —'; $(`practice-curl-${i}`).value=0; });
+    names.forEach((_,i)=>{ $(`practice-current-${i}`).textContent='—'; $(`practice-range-${i}`).textContent='Observed: —'; $(`practice-curl-${i}`).value=0; $(`practice-min-${i}`).value=''; $(`practice-max-${i}`).value=''; $(`practice-band-${i}`).textContent='Reference band: not set'; });
     $('practice-status').textContent='Connect your glove and select a calibrated user to begin.';
   }
   state.profile=Number(id);state.current=await api('profiles/'+state.profile);
   $('profile-select').value=state.profile;
   document.querySelectorAll('[data-user]').forEach(row=>row.classList.toggle('selected',Number(row.dataset.user)===state.profile));
   for(let i=0;i<4;i++) $(`limit-${i}`).value=state.current.limits ? state.current.limits[i] : '';
-  renderUser();await loadModel();
+  renderUser();await loadModel();await loadPracticeHistory();
 }
 function renderUser() {
   const user=state.current, calibrated=!!user?.curl?.some(Boolean), ready=user?.curl?.filter(Boolean).length || 0;
@@ -229,6 +233,33 @@ async function record(kind) {
   }
 }
 function cancelRecord() {++state.recordId;state.recording=false;syncLocks();$('record-cancel').hidden=true;$('record-progress').hidden=true;$('record-title').textContent='Recording cancelled';$('record-description').textContent='Collection stopped. Any recording already saved is kept.';document.querySelectorAll('[data-record]').forEach(b=>b.disabled=false);}
+async function loadPracticeHistory() {
+  const node=$('practice-history');
+  if (!state.profile) { node.textContent='Select a user to see practice history.'; return; }
+  const result=await api(`profiles/${state.profile}/range-practices`);
+  if (!result.practices.length) { node.textContent='No saved practices yet.'; return; }
+  node.replaceChildren();
+  for (const row of result.practices) {
+    const line=document.createElement('p');
+    const ranges=names.map((name,i)=>Number.isFinite(row.minimums[i]) ? `${name} ${Math.round(row.minimums[i])}–${Math.round(row.maximums[i])}%` : `${name} not calibrated`).join(' · ');
+    line.textContent=`${new Date(row.created*1000).toLocaleString()} · ${row.source==='Demo'?'Demo (synthetic)':row.source} · ${ranges}${row.same_calibration?'':' · Calibration changed; do not compare directly'}`;
+    node.append(line);
+  }
+}
+async function savePractice() {
+  if (!practice.running) return;
+  const record={minimums:practice.min.slice(),maximums:practice.max.slice(),source:practice.source,sample_count:practice.sampleCount,calibration:practice.calibration};
+  const pid=practice.profile;
+  finishPractice('Saving practice…');
+  try {
+    await api(`profiles/${pid}/range-practices`,record);
+    $('practice-status').textContent='Practice saved to this user on this computer.';
+    await loadPracticeHistory();
+  } catch(error) {
+    $('practice-status').textContent='Practice was not saved. '+error.message;
+    throw error;
+  }
+}
 function finishPractice(message='Practice finished. The displayed range is from this practice only.') {
   practice.running=false; practice.starting=false; practice.profile=null;
   $('practice-start').disabled=false; $('practice-finish').disabled=true;
@@ -254,7 +285,7 @@ function updatePractice(live) {
   if (!Number.isFinite(sample.device_ms)) {finishPractice('Practice stopped: sensor timing is unavailable.');return;}
   if (practice.lastMs!==null && sample.device_ms===practice.lastMs) return;
   if (practice.lastMs!==null && (sample.device_ms<practice.lastMs || sample.device_ms-practice.lastMs>500)) {finishPractice('Practice stopped: sensor readings were interrupted. Start again when the connection is stable.');return;}
-  practice.lastMs=sample.device_ms;
+  practice.lastMs=sample.device_ms; practice.sampleCount++;
   names.forEach((name,i)=>{
     const value=live.curl_percent?.[i];
     if (!Number.isFinite(value)) { $(`practice-current-${i}`).textContent='—'; $(`practice-range-${i}`).textContent='Not calibrated'; return; }
@@ -277,7 +308,8 @@ async function startPractice() {
     const issue=practiceSampleIssue(live); if (issue) throw new Error(issue);
     if (!live.curl_percent?.some(Number.isFinite)) throw new Error('No calibrated finger readings are available.');
     practice.min=names.map(()=>null); practice.max=names.map(()=>null);
-    practice.profile=profile; practice.boot=live.sample.boot; practice.lastMs=null;
+    practice.profile=profile; practice.boot=live.sample.boot; practice.lastMs=null; practice.sampleCount=0;
+    practice.source=state.mode; practice.calibration=JSON.parse(JSON.stringify(state.current.curl));
     practice.running=true; practice.starting=false;
     $('practice-finish').disabled=false;
     $('practice-status').textContent='Practice in progress. Move comfortably; the cards show the range observed so far.';
@@ -397,8 +429,20 @@ $('zero-sensors').addEventListener('click',safe(async()=>{
 for(const id of ['new-profile-open','new-user-card','profile-create']) $(id).addEventListener('click',safe(async()=>{requireIdle();$('user-dialog').showModal();}));
 $('user-form').addEventListener('submit',safe(async event=>{event.preventDefault();requireIdle();const result=await api('profiles',{name:$('new-name').value.trim()});await loadProfiles(result.id);$('user-dialog').close();$('new-name').value='';notify('User created. You can now capture a baseline.');}));
 $('profile-select').addEventListener('change',safe(async()=>{requireIdle();await selectProfile($('profile-select').value);}));
+$('practice-band-form').addEventListener('submit',safe(event=>{
+  event.preventDefault();
+  const bands=names.map((name,i)=>{
+    const a=$(`practice-min-${i}`).value.trim(), b=$(`practice-max-${i}`).value.trim();
+    if (!a && !b) return null;
+    const low=Number(a), high=Number(b);
+    if (!a || !b || !Number.isFinite(low) || !Number.isFinite(high) || low<0 || high>100 || low>high) throw new Error(`Enter a valid 0–100% minimum and maximum for ${name}.`);
+    return [low,high];
+  });
+  bands.forEach((band,i)=>{ $(`practice-band-${i}`).textContent=band ? `Reference band: ${band[0]}–${band[1]}%` : 'Reference band: not set'; });
+  notify('Reference bands updated for display only.');
+}));
 $('practice-start').addEventListener('click',safe(startPractice));
-$('practice-finish').addEventListener('click',()=>finishPractice());
+$('practice-finish').addEventListener('click',safe(savePractice));
 $('go-calibration').addEventListener('click',()=>location.hash=state.current?.curl?.some(Boolean)?'sessions':'calibration');
 $('cal-start').addEventListener('click',safe(startCalibration));$('cal-baseline').addEventListener('click',safe(captureBaseline));$('cal-curl').addEventListener('click',safe(captureCurl));$('cal-cancel').addEventListener('click',safe(cancelCalibration));
 $('individual-done').addEventListener('click',safe(async()=>{if(state.fingerBusy)throw new Error('Wait for the capture to finish.');await api('calibration/cancel',{});await setDemoPose('move');calibrationState('save');await selectProfile(requireProfile());notify('Individual calibration finished. Saved finger ranges are kept.');}));

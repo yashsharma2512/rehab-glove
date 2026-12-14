@@ -306,6 +306,32 @@ class BackendTests(unittest.TestCase):
         self.stream.latest['t'] = time.monotonic() - 2
         self.assertEqual(self.client.post('/api/identify', json={'seconds': 6}).status_code, 400)
 
+    def test_range_practice_is_saved_per_user_and_tracks_calibration(self):
+        self.engine.save_calibration(self.pid, {0:[1000,None,0]}, {0:[2000,None,0]})
+        calibration=self.engine.profile(self.pid)['curl']
+        payload={'minimums':[10,None,None,None], 'maximums':[70,None,None,None],
+                 'source':'Demo', 'sample_count':8, 'calibration':calibration}
+        result=self.client.post(f'/api/profiles/{self.pid}/range-practices', json=payload)
+        self.assertEqual(result.status_code,201,result.json)
+        rows=self.client.get(f'/api/profiles/{self.pid}/range-practices').json['practices']
+        self.assertEqual(rows[0]['maximums'][0],70)
+        self.assertEqual(rows[0]['source'],'Demo')
+        self.assertTrue(rows[0]['same_calibration'])
+        other=self.engine.create('Other')
+        self.assertEqual(self.client.get(f'/api/profiles/{other}/range-practices').json['practices'],[])
+        self.engine.save_calibration(self.pid, {0:[900,None,0]}, {0:[2100,None,0]})
+        self.assertFalse(self.client.get(f'/api/profiles/{self.pid}/range-practices').json['practices'][0]['same_calibration'])
+        self.assertEqual(self.client.post(f'/api/profiles/{self.pid}/range-practices', json=payload).status_code,400)
+
+    def test_range_practice_rejects_bad_ranges_and_too_few_samples(self):
+        self.engine.save_calibration(self.pid, {0:[1000,None,0]}, {0:[2000,None,0]})
+        data={'minimums':[10,None,None,None], 'maximums':[70,None,None,None],
+              'source':'USB','sample_count':1,'calibration':self.engine.profile(self.pid)['curl']}
+        self.assertEqual(self.client.post(f'/api/profiles/{self.pid}/range-practices',json=data).status_code,400)
+        data.update(sample_count=2, maximums=[101,None,None,None])
+        self.assertEqual(self.client.post(f'/api/profiles/{self.pid}/range-practices',json=data).status_code,400)
+        self.assertEqual(self.engine.range_practices(self.pid),[])
+
     def test_passive_recording_with_armed_servo_is_rejected(self):
         self.fill(raw=14, fault='sensor_rail', armed=True, duration=6)
         response = self.client.post(f'/api/profiles/{self.pid}/sessions', json={'seconds': 6})

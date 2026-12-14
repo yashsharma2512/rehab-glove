@@ -44,6 +44,10 @@ class Engine:
                 CREATE TABLE IF NOT EXISTS sessions
                 (id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL REFERENCES profiles(id),
                  created REAL NOT NULL, samples TEXT NOT NULL, features TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS range_practices
+                (id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL REFERENCES profiles(id),
+                 created REAL NOT NULL, source TEXT NOT NULL, calibration TEXT NOT NULL,
+                 minimums TEXT NOT NULL, maximums TEXT NOT NULL, sample_count INTEGER NOT NULL);
             ''')
             if 'curl' not in {row['name'] for row in db.execute('PRAGMA table_info(profiles)')}:
                 db.execute('ALTER TABLE profiles ADD COLUMN curl TEXT')
@@ -166,6 +170,39 @@ class Engine:
             db.execute('UPDATE profiles SET curl=?,calibration=?,quality=? WHERE id=?',
                        (json.dumps(endpoints), json.dumps(calibrated), json.dumps(quality), pid))
         return quality
+
+    def save_range_practice(self, pid, minimums, maximums, source, sample_count, calibration):
+        profile = self.profile(pid)
+        if source not in ('Demo', 'USB', 'Wi-Fi'):
+            raise ValueError('Choose a valid connection before saving practice')
+        if not isinstance(sample_count, int) or isinstance(sample_count, bool) or sample_count < 2:
+            raise ValueError('Practice needs at least two readings')
+        if not profile['curl'] or calibration != profile['curl']:
+            raise ValueError('Calibration changed; start a new practice')
+        if not isinstance(minimums, list) or not isinstance(maximums, list) or len(minimums) != 4 or len(maximums) != 4:
+            raise ValueError('Practice must contain four finger ranges')
+        valid = 0
+        for i, (lo, hi) in enumerate(zip(minimums, maximums)):
+            if lo is None and hi is None:
+                continue
+            if not profile['curl'][i] or lo is None or hi is None or not 0 <= finite(lo) <= finite(hi) <= 100:
+                raise ValueError('Invalid calibrated practice range')
+            valid += 1
+        if not valid:
+            raise ValueError('Practice has no calibrated readings')
+        with self.db() as db:
+            return db.execute('INSERT INTO range_practices(profile_id,created,source,calibration,minimums,maximums,sample_count) VALUES (?,?,?,?,?,?,?)',
+                              (pid,time.time(),source,json.dumps(calibration),json.dumps(minimums),json.dumps(maximums),sample_count)).lastrowid
+
+    def range_practices(self, pid):
+        current = self.profile(pid)['curl']
+        with self.db() as db:
+            rows = [dict(row) for row in db.execute('SELECT * FROM range_practices WHERE profile_id=? ORDER BY id DESC LIMIT 20', (pid,))]
+        for row in rows:
+            for key in ('calibration', 'minimums', 'maximums'):
+                row[key] = json.loads(row[key])
+            row['same_calibration'] = row['calibration'] == current
+        return rows
 
     def save_session(self, pid, samples, quality_warning=None):
         self.profile(pid)
