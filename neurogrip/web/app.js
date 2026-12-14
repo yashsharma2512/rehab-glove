@@ -277,9 +277,9 @@ function practiceSampleIssue(live) {
   if (practice.mode==='bench_follow' && sample.fault==='physical_stop') return 'Bench follow stopped: the physical stop loop is open.';
   if (!['', 'physical_stop', 'sensor_rail'].includes(sample.fault || '')) return 'Practice stopped: the glove reported a fault.';
   const low=sample.sensor_low_mask, high=sample.sensor_high_mask;
-  if ((Number.isInteger(low) && (low & ~10)) || (Number.isInteger(high) && high)) return 'Practice stopped: a sensor is near an ADC limit. Check its wiring.';
+  if (Number.isInteger(high) && high) return 'Practice stopped: a sensor is near the high ADC limit. Check its wiring.';
   if (sample.fault==='sensor_rail' && (!Number.isInteger(low) || !Number.isInteger(high) || !(low || high))) return 'Practice stopped: the sensor fault cannot be identified. Check the glove firmware and wiring.';
-  if (sample.raw?.some((value,i)=>value>4075 || (![1,3].includes(i) && value<20))) return 'Practice stopped: a sensor is near an ADC limit. Check its wiring.';
+  if (sample.raw?.some(value=>value>4075)) return 'Practice stopped: a sensor is near the high ADC limit. Check its wiring.';
   return '';
 }
 function updatePractice(live) {
@@ -365,7 +365,7 @@ async function poll() {
       $(`delta-${i}`).textContent='Change '+(delta!==null && delta!==undefined?display(delta)+' ADC':'—');
       const sensorRaw = live.sensor_health?.[i]?.raw;
       $(`health-${i}`).textContent=live.sensor_health?.[i]?.near_rail
-        ? ([1,3].includes(i) && sensorRaw<20 ? 'Low relaxed baseline accepted · verify wiring' : 'Near ADC limit · check sensor wiring') : '';
+        ? (sensorRaw<20 ? 'Low relaxed baseline accepted · verify wiring' : 'Near ADC limit · check sensor wiring') : '';
       const reading=live.calibration_readings?.[i];
       $(`cal-reading-${i}`).textContent=reading?`${names[i]} · raw ${reading.raw} · straight ${reading.open_raw ?? 'not captured'} · change ${reading.change_adc ?? '—'}`:`${names[i]} · waiting for data`;
       $(`percent-${i}`).textContent='Curl '+(percent!==null && percent!==undefined?display(percent)+'%':'—');

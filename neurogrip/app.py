@@ -235,7 +235,7 @@ def create_app(db_path=None, stream=None):
         return jsonify(engine.profile(pid))
 
     def assess_sensor_window(samples):
-        # The user confirmed middle and pinky sensors can rest below 20 ADC counts.
+        # The user confirmed all four sensors can rest below 20 ADC counts.
         # Per-finger unfiltered masks are required to distinguish it from faults elsewhere.
         fingers = ('index', 'middle', 'ring', 'pinky')
         suspect = set()
@@ -243,15 +243,15 @@ def create_app(db_path=None, stream=None):
         accepted_low = set()
         for sample in samples:
             low, high = sample.get('sensor_low_mask'), sample.get('sensor_high_mask')
-            for i in (1, 3):
+            for i in range(4):
                 if sample['raw'][i] < 20 or (low is not None and low & (1 << i)):
                     accepted_low.add(fingers[i])
             for i, name in enumerate(fingers):
-                if sample['raw'][i] > 4075 or (i not in (1, 3) and sample['raw'][i] < 20):
+                if sample['raw'][i] > 4075:
                     suspect.add(name)
             if low is not None and high is not None:
                 for i, name in enumerate(fingers):
-                    if high & (1 << i) or (i not in (1, 3) and low & (1 << i)):
+                    if high & (1 << i):
                         suspect.add(name)
                 if sample['fault'] == 'sensor_rail' and not (low or high):
                     ambiguous = True
@@ -261,7 +261,7 @@ def create_app(db_path=None, stream=None):
         warning = ('ADC limit warning: ' + ', '.join(details) +
                    '. Check wiring and calibration; this recording is excluded from pattern matching.') if details else None
         if accepted_low:
-            label = ' and '.join(name.title() for name in ('middle', 'pinky') if name in accepted_low)
+            label = ' and '.join(name.title() for name in fingers if name in accepted_low)
             note = (f'{label} finger low relaxed baseline accepted for this recording. '
                     'An ADC reading of zero can also indicate clipping or disconnection; verify the wiring.')
         else:
